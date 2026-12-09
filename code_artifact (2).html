@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <!-- iOS PWA 및 노치/홈 인디케이터 대응 메타 태그 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="체지방 식단">
+    <meta name="theme-color" content="#F2F2F7">
+    <title>체지방 감량 식단</title>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        iosBg: '#F2F2F7',
+                        iosCard: '#FFFFFF',
+                        iosGreen: '#34C759',
+                        emeraldAccent: '#10B981',
+                        iosBlue: '#007AFF',
+                        iosRed: '#FF3B30',
+                        iosGray: '#8E8E93',
+                        iosBorder: '#E5E5EA',
+                    },
+                    fontFamily: {
+                        sans: ['-apple-system', 'BlinkMacSystemFont', '"Apple SD Gothic Neo"', '"Pretendard"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* iOS 네이티브 느낌을 위한 기본 스타일 및 Safe Area 처리 */
+        :root {
+            --sat: env(safe-area-inset-top, 0px);
+            --sab: env(safe-area-inset-bottom, 0px);
+        }
+
+        html, body {
+            background-color: #F2F2F7;
+            color: #1C1C1E;
+            font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* 상단 노치 대응 */
+        .safe-top {
+            padding-top: calc(var(--sat) + 12px);
+        }
+
+        /* 하단 탭바 및 홈 인디케이터 대응 */
+        .safe-bottom-nav {
+            padding-bottom: calc(var(--sab) + 8px);
+        }
+
+        .content-bottom-space {
+            padding-bottom: calc(var(--sab) + 96px);
+        }
+
+        /* iOS 프로스트 글래스(반투명 블러) 효과 */
+        .ios-glass {
+            background-color: rgba(255, 255, 255, 0.82);
+            -webkit-backdrop-filter: blur(20px);
+            backdrop-filter: blur(20px);
+        }
+
+        .ios-header-glass {
+            background-color: rgba(242, 242, 247, 0.85);
+            -webkit-backdrop-filter: blur(20px);
+            backdrop-filter: blur(20px);
+        }
+
+        /* 부드러운 체크마크 및 탭 전환 애니메이션 */
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            60% { transform: scale(1.12); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .animate-pop {
+            animation: popIn 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* 가로 스크롤바 숨김 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* 모달 백드롭 전환 */
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.35);
+            -webkit-backdrop-filter: blur(4px);
+            backdrop-filter: blur(4px);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex justify-center bg-[#E5E5EA] sm:bg-[#E5E5EA]">
+
+    <!-- 모바일 앱 컨테이너 (데스크톱에서는 480px 중앙 정렬, 모바일에서는 전체 너비) -->
+    <div id="app-container" class="w-full max-w-[480px] min-h-screen bg-iosBg relative flex flex-col shadow-2xl sm:shadow-xl">
+
+        <!-- ================= TAB 1: 식단표 ================= -->
+        <section id="tab-diet" class="flex-1 flex flex-col content-bottom-space">
+            <!-- 상단 헤더 -->
+            <header class="sticky top-0 z-20 ios-header-glass safe-top px-5 pb-3 border-b border-black/[0.04]">
+                <div class="flex items-end justify-between">
+                    <div>
+                        <p id="today-date-label" class="text-[13px] font-semibold text-iosGray mb-0.5 tracking-tight"></p>
+                        <h1 class="text-[26px] font-bold tracking-tight text-gray-900 leading-tight">체지방 감량 식단</h1>
+                    </div>
+                    <button id="btn-reset-week" type="button" class="text-[13px] font-semibold text-iosRed bg-red-50 active:bg-red-100 px-3 py-1.5 rounded-full transition-colors">
+                        주간 초기화
+                    </button>
+                </div>
+
+                <!-- 7일 요일 선택 필 (월~일) -->
+                <div id="day-selector" class="grid grid-cols-7 gap-1.5 mt-4">
+                    <!-- JS로 동적 렌더링 -->
+                </div>
+            </header>
+
+            <main class="px-4 pt-4 space-y-4">
+                <!-- 일일/주간 진행률 카드 -->
+                <div class="bg-iosCard rounded-2xl p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-black/[0.03]">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center gap-2">
+                            <span id="selected-day-title" class="text-[15px] font-bold text-gray-900">오늘의 달성률</span>
+                            <span id="daily-progress-badge" class="text-[12px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">0 / 4 완료</span>
+                        </div>
+                        <span id="weekly-progress-text" class="text-[12px] font-medium text-iosGray">주간 0%</span>
+                    </div>
+                    <!-- 프로그레스 바 -->
+                    <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
+                        <div id="daily-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-iosGreen rounded-full transition-all duration-300 ease-out" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- 식단 카드 리스트 (아침, 점심, 저녁, 간식) -->
+                <div id="meal-list" class="space-y-2.5">
+                    <!-- JS로 동적 렌더링 -->
+                </div>
+
+                <!-- 오늘의 수분 섭취 카드 -->
+                <div class="bg-iosCard rounded-2xl p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-black/[0.03]">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <div class="w-7 h-7 rounded-full bg-sky-50 flex items-center justify-center text-sky-500">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                                    <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <h2 class="text-[15px] font-bold text-gray-900 leading-tight">오늘의 수분 섭취</h2>
+                                <p class="text-[11px] text-iosGray">목표 8잔 (2.0L) · 탭해서 기록</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <span id="water-count-text" class="text-[16px] font-bold text-sky-600">0</span>
+                            <span class="text-[12px] font-medium text-iosGray">/ 8잔</span>
+                        </div>
+                    </div>
+
+                    <!-- 8개 물방울 인터랙티브 버튼 -->
+                    <div id="water-drops" class="grid grid-cols-8 gap-1.5">
+                        <!-- JS로 동적 렌더링 -->
+                    </div>
+                </div>
+            </main>
+        </section>
+
+        <!-- ================= TAB 2: 장보기 ================= -->
+        <section id="tab-shopping" class="hidden flex-1 flex-col content-bottom-space">
+            <header class="sticky top-0 z-20 ios-header-glass safe-top px-5 pb-3 border-b border-black/[0.04]">
+                <div class="flex items-end justify-between">
+                    <div>
+                        <p class="text-[13px] font-semibold text-iosGray mb-0.5">로켓프레시 · 로켓배송 기준</p>
+                        <div class="flex items-center gap-2.5">
+                            <h1 class="text-[26px] font-bold tracking-tight text-gray-900 leading-tight">쿠팡 장보기</h1>
+                            <span id="shopping-progress-badge" class="text-[12px] font-bold text-emerald-700 bg-emerald-100/80 px-2.5 py-0.5 rounded-full">0 / 13</span>
+                        </div>
+                    </div>
+                    <button id="btn-reset-shopping" type="button" class="text-[13px] font-semibold text-iosGray bg-gray-200/70 active:bg-gray-300 px-3 py-1.5 rounded-full transition-colors">
+                        체크 초기화
+                    </button>
+                </div>
+
+                <!-- 빠른 품목 추가 입력창 -->
+                <form id="add-shopping-form" class="mt-3.5 flex gap-2">
+                    <input id="new-shopping-input" type="text" placeholder="필요한 재료 직접 추가 (예: 아몬드 브리즈)" class="flex-1 bg-white text-[14px] px-3.5 py-2.5 rounded-xl border border-black/[0.06] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 placeholder:text-gray-400">
+                    <button type="submit" class="bg-emerald-500 active:bg-emerald-600 text-white font-semibold text-[14px] px-4 py-2.5 rounded-xl shadow-sm transition-colors shrink-0">
+                        추가
+                    </button>
+                </form>
+            </header>
+
+            <main id="shopping-list-container" class="px-4 pt-4 space-y-5">
+                <!-- JS로 동적 렌더링 -->
+            </main>
+        </section>
+
+        <!-- ================= TAB 3: 가이드 ================= -->
+        <section id="tab-guide" class="hidden flex-1 flex-col content-bottom-space">
+            <header class="sticky top-0 z-20 ios-header-glass safe-top px-5 pb-3 border-b border-black/[0.04]">
+                <p class="text-[13px] font-semibold text-iosGray mb-0.5">지속 가능한 체지방 감량</p>
+                <h1 class="text-[26px] font-bold tracking-tight text-gray-900 leading-tight">다이어트 가이드</h1>
+            </header>
+
+            <main class="px-4 pt-4 space-y-4">
+                <!-- 카드 1: 체지방 감량 3대 원칙 -->
+                <div class="bg-iosCard rounded-2xl p-5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-black/[0.03]">
+                    <div class="flex items-center gap-2.5 mb-3.5">
+                        <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                        </div>
+                        <h2 class="text-[17px] font-bold text-gray-900">체지방 감량 3대 원칙</h2>
+                    </div>
+                    <ul class="space-y-3 text-[14px] text-gray-700 leading-relaxed">
+                        <li class="flex items-start gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+                            <div>
+                                <strong class="text-gray-900">식사 순서 지키기 (채소 → 단백질 → 탄수화물)</strong><br>
+                                샐러드·토마토를 먼저 먹으면 혈당 스파이크를 막아 체지방 축적을 줄여줍니다.
+                            </div>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+                            <div>
+                                <strong class="text-gray-900">드레싱은 '찍먹' 또는 저칼로리 제품으로</strong><br>
+                                시저·참깨 대신 오리엔탈, 발사믹, 저당 칠리·스리라차 소스를 활용하세요.
+                            </div>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+                            <div>
+                                <strong class="text-gray-900">하루 수분 1.5 ~ 2.0L 섭취</strong><br>
+                                식사 30분 전 물 한 잔은 과식을 방지하고 대사율을 높이는 데 도움이 됩니다.
+                            </div>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- 카드 2: 장기 유지 & 정체기 대처 팁 -->
+                <div class="bg-iosCard rounded-2xl p-5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-black/[0.03]">
+                    <div class="flex items-center gap-2.5 mb-3.5">
+                        <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/>
+                            </svg>
+                        </div>
+                        <h2 class="text-[17px] font-bold text-gray-900">장기 유지 & 로테이션 팁</h2>
+                    </div>
+                    <div class="space-y-3 text-[14px] text-gray-700 leading-relaxed">
+                        <div class="bg-gray-50 rounded-xl p-3">
+                            <p class="font-bold text-gray-900 mb-0.5">2주마다 재료 로테이션</p>
+                            <p class="text-[13px] text-gray-600">식단 틀은 유지하되 단백질(닭가슴살 ↔ 연어·훈제오리·우둔살)과 채소·드레싱만 바꿔주면 질리지 않고 오래 갑니다.</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-xl p-3">
+                            <p class="font-bold text-gray-900 mb-0.5">평일 약속 시 토요일 일반식과 맞교환</p>
+                            <p class="text-[13px] text-gray-600">약속이 생기면 식단표 카드의 <strong>연필 아이콘</strong>을 눌러 메뉴를 바로 수정하고, 토요일 점심을 다이어트 식단으로 채워 균형을 맞추세요.</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-xl p-3">
+                            <p class="font-bold text-gray-900 mb-0.5">정체기(2~3주 변화 없음) 대처</p>
+                            <p class="text-[13px] text-gray-600">무작정 굶지 말고 가벼운 유산소(빠르게 걷기 30분)를 추가하거나 간식(견과류·프로틴 바)만 살짝 줄여보세요.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 카드 3: 아이폰 홈 화면에 추가하는 방법 -->
+                <div class="bg-iosCard rounded-2xl p-5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-black/[0.03]">
+                    <div class="flex items-center gap-2.5 mb-3.5">
+                        <div class="w-8 h-8 rounded-xl bg-blue-50 text-iosBlue flex items-center justify-center">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 006 3.75v16.5a2.25 2.25 0 002.25 2.25h7.5A2.25 2.25 0 0018 20.25V3.75a2.25 2.25 0 00-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3"/>
+                            </svg>
+                        </div>
+                        <h2 class="text-[17px] font-bold text-gray-900">아이폰 홈 화면에 앱처럼 추가</h2>
+                    </div>
+                    <ol class="space-y-2.5 text-[14px] text-gray-700 leading-relaxed list-decimal list-inside">
+                        <li>아이폰 <strong>Safari 브라우저</strong>에서 이 페이지를 엽니다.</li>
+                        <li>화면 하단 중앙의 <strong>공유 버튼</strong>(네모에 위쪽 화살표 아이콘)을 탭합니다.</li>
+                        <li>메뉴를 아래로 내려 <strong>'홈 화면에 추가'</strong>를 선택하고 오른쪽 상단 <strong>'추가'</strong>를 누릅니다.</li>
+                    </ol>
+                    <p class="mt-3 text-[12px] text-iosGray bg-blue-50/60 text-blue-700 px-3 py-2 rounded-xl">
+                        💡 체크 기록과 수정한 식단은 아이폰 내부에 자동 저장되어 앱을 껐다 켜도 그대로 유지됩니다.
+                    </p>
+                </div>
+            </main>
+        </section>
+
+        <!-- ================= 하단 고정 iOS 탭 바 ================= -->
+        <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] z-30 ios-glass border-t border-black/[0.08] safe-bottom-nav pt-2 px-6">
+            <div class="grid grid-cols-3 items-center">
+                <button type="button" data-tab="diet" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 text-emerald-600 transition-colors">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/>
+                    </svg>
+                    <span class="text-[10px] font-semibold">식단표</span>
+                </button>
+
+                <button type="button" data-tab="shopping" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 text-iosGray transition-colors">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z"/>
+                    </svg>
+                    <span class="text-[10px] font-semibold">장보기</span>
+                </button>
+
+                <button type="button" data-tab="guide" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 text-iosGray transition-colors">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 001.5-.189m-1.5.189a6.01 6.01 0 01-1.5-.189m3.75 7.478a12.06 12.06 0 01-4.5 0m3.75 2.383a14.406 14.406 0 01-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 10-7.517 0c.85.493 1.509 1.333 1.509 2.316V18"/>
+                    </svg>
+                    <span class="text-[10px] font-semibold">가이드</span>
+                </button>
+            </div>
+        </nav>
+
+        <!-- ================= 식단 수정 모달 ================= -->
+        <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+            <div class="bg-white w-full max-w-[360px] rounded-2xl p-5 shadow-2xl animate-pop">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 id="edit-modal-title" class="text-[17px] font-bold text-gray-900">식단 수정</h3>
+                    <button id="btn-edit-default" type="button" class="text-[12px] font-semibold text-iosBlue active:opacity-60">기본값 복원</button>
+                </div>
+                <textarea id="edit-meal-textarea" rows="3" class="w-full bg-iosBg text-[14px] text-gray-900 p-3 rounded-xl border border-black/[0.06] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 resize-none" placeholder="메뉴를 입력하세요"></textarea>
+                <div class="grid grid-cols-2 gap-2.5 mt-4">
+                    <button id="btn-edit-cancel" type="button" class="py-2.5 rounded-xl bg-gray-100 text-gray-700 font-semibold text-[14px] active:bg-gray-200 transition-colors">취소</button>
+                    <button id="btn-edit-save" type="button" class="py-2.5 rounded-xl bg-emerald-500 text-white font-semibold text-[14px] active:bg-emerald-600 transition-colors">저장</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= 확인 모달 (iOS Alert 스타일) ================= -->
+        <div id="confirm-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+            <div class="bg-white/95 backdrop-blur-xl w-full max-w-[300px] rounded-2xl overflow-hidden shadow-2xl animate-pop text-center">
+                <div class="p-5">
+                    <h3 id="confirm-title" class="text-[17px] font-bold text-gray-900 mb-1.5">초기화 확인</h3>
+                    <p id="confirm-message" class="text-[13px] text-gray-600 leading-relaxed"></p>
+                </div>
+                <div class="grid grid-cols-2 border-t border-gray-200">
+                    <button id="btn-confirm-cancel" type="button" class="py-3 text-[15px] font-medium text-iosBlue active:bg-gray-100 border-r border-gray-200 transition-colors">취소</button>
+                    <button id="btn-confirm-ok" type="button" class="py-3 text-[15px] font-bold text-iosRed active:bg-gray-100 transition-colors">초기화</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // ================= 1. 기본 데이터 정의 =================
+        const DAYS = ['월', '화', '수', '목', '금', '토', '일'];
+        const MEAL_TYPES = [
+            { key: 'b', label: '아침', badgeClass: 'bg-amber-50 text-amber-700' },
+            { key: 'l', label: '점심', badgeClass: 'bg-emerald-50 text-emerald-700' },
+            { key: 'd', label: '저녁', badgeClass: 'bg-indigo-50 text-indigo-700' },
+            { key: 's', label: '간식', badgeClass: 'bg-rose-50 text-rose-700' }
+        ];
+
+        const DEFAULT_MEALS = {
+            0: {
+                b: '그릭요거트 100g + 방울토마토 10알 + 아몬드 10알',
+                l: '닭가슴살(스팀/훈제) 1팩 + 믹스 샐러드 + 군고구마 1개',
+                d: '두부면 샐러드(오리엔탈 드레싱) + 삶은 계란 2개',
+                s: '블랙커피 / 방울토마토'
+            },
+            1: {
+                b: '프로틴 쉐이크 1팩 + 바나나 1개',
+                l: '현미밥(즉석밥) 1/2공기 + 닭가슴살 스테이크 + 오이 1개',
+                d: '연어 포케(또는 닭가슴살 샐러드) + 발사믹 드레싱',
+                s: '무가당 두유 1팩'
+            },
+            2: {
+                b: '삶은 계란 2개 + 방울토마토 10알 + 무가당 두유',
+                l: '통밀 식빵 1장 + 닭가슴살 1팩 + 양상추·토마토',
+                d: '순두부 1팩(간장 살짝) + 닭가슴살 소시지 1팩 + 브로콜리',
+                s: '견과류 1봉(하루견과)'
+            },
+            3: {
+                b: '그릭요거트 100g + 블루베리(냉동) 한 줌',
+                l: '현미밥 1/2공기 + 훈제오리(전자레인지용) 100g + 쌈채소',
+                d: '닭가슴살 샐러드 + 삶은 계란 1개 + 방울토마토',
+                s: '프로틴 바(저당) 1개'
+            },
+            4: {
+                b: '프로틴 쉐이크 1팩 + 방울토마토 10알',
+                l: '닭가슴살 볶음밥(다이어트 도시락) + 믹스 샐러드',
+                d: '구운 계란 2개 + 아보카도 1/2개 + 믹스 샐러드',
+                s: '블랙커피 / 오이 스틱'
+            },
+            5: {
+                b: '통밀 식빵 1장 + 땅콩버터(무가당) 1스푼 + 삶은 계란 1개',
+                l: '일반식 1끼 (국물·튀김 제외, 밥 1/2공기, 단백질 위주)',
+                d: '닭가슴살 1팩 + 방울토마토 15알 + 두부 1/2모',
+                s: '무가당 두유 1팩'
+            },
+            6: {
+                b: '그릭요거트 100g + 아몬드 10알 + 바나나 1/2개',
+                l: '닭가슴살 큐브 + 믹스 샐러드 + 군고구마 1개',
+                d: '연어 스테이크(전자레인지용) 또는 닭가슴살 + 채소',
+                s: '탄산수(무가당)'
+            }
+        };
+
+        const DEFAULT_SHOPPING = [
+            {
+                id: 'protein',
+                title: '단백질',
+                items: [
+                    { id: 'p1', text: '닭가슴살 7~10팩 (스팀·스테이크·소시지 혼합)' },
+                    { id: 'p2', text: '구운 계란 또는 반숙란 1판 (10~15구)' },
+                    { id: 'p3', text: '무가당 그릭요거트 400g 1통' },
+                    { id: 'p4', text: '프로틴 쉐이크 (당류 3g 이하) 3~4팩' },
+                    { id: 'p5', text: '연두부·순두부 2팩 / 두부면 1~2팩' }
+                ]
+            },
+            {
+                id: 'veggie',
+                title: '채소 & 식이섬유',
+                items: [
+                    { id: 'v1', text: '세척 믹스 샐러드 5~6팩' },
+                    { id: 'v2', text: '방울토마토 1kg (대추방울토마토)' },
+                    { id: 'v3', text: '오이 2~3개' },
+                    { id: 'v4', text: '냉동 블루베리 1봉' }
+                ]
+            },
+            {
+                id: 'carb_fat',
+                title: '탄수화물 & 지방',
+                items: [
+                    { id: 'c1', text: '즉석 현미밥 또는 귀리밥 (130g 소용량)' },
+                    { id: 'c2', text: '냉동 군고구마 1봉' },
+                    { id: 'c3', text: '저칼로리 드레싱 (오리엔탈·발사믹·스리라차)' },
+                    { id: 'c4', text: '하루견과 1박스 또는 볶은 아몬드' }
+                ]
+            }
+        ];
+
+        // ================= 2. 상태 관리 및 LocalStorage =================
+        const STORAGE_KEY = 'fatloss_diet_app_v1';
+
+        function getTodayIndex() {
+            const d = new Date().getDay(); // 0=일, 1=월 ... 6=토
+            return (d + 6) % 7; // 0=월 ... 6=일
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    return {
+                        checkedMeals: parsed.checkedMeals || {},
+                        customMeals: parsed.customMeals || {},
+                        waterIntake: parsed.waterIntake || {},
+                        checkedShopping: parsed.checkedShopping || {},
+                        customShopping: parsed.customShopping || []
+                    };
+                }
+            } catch (e) {
+                console.error('Failed to load state:', e);
+            }
+            return {
+                checkedMeals: {},
+                customMeals: {},
+                waterIntake: {},
+                checkedShopping: {},
+                customShopping: []
+            };
+        }
+
+        let appState = loadState();
+        let todayIdx = getTodayIndex();
+        let selectedDay = todayIdx;
+        let activeTab = 'diet';
+        let editingMealTarget = null; // { dayIdx, mealKey }
+        let confirmCallback = null;
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                console.error('Failed to save state:', e);
+            }
+        }
+
+        // ================= 3. 렌더링 함수 =================
+
+        // 오늘 날짜 텍스트 설정
+        function renderDateHeader() {
+            const now = new Date();
+            const month = now.getMonth() + 1;
+            const date = now.getDate();
+            const dayName = DAYS[todayIdx];
+            document.getElementById('today-date-label').textContent = `${month}월 ${date}일 (${dayName})`;
+        }
+
+        // 7일 요일 선택 필 렌더링
+        function renderDaySelector() {
+            const container = document.getElementById('day-selector');
+            container.innerHTML = '';
+
+            DAYS.forEach((dayName, idx) => {
+                const isSelected = idx === selectedDay;
+                const isToday = idx === todayIdx;
+
+                // 해당 요일 4끼 모두 완료 여부 체크
+                const completedCount = MEAL_TYPES.filter(m => appState.checkedMeals[`${idx}_${m.key}`]).length;
+                const isAllDone = completedCount === 4;
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `relative flex flex-col items-center justify-center py-2 rounded-xl transition-all duration-150 ${
+                    isSelected
+                        ? 'bg-emerald-500 text-white shadow-sm font-bold'
+                        : 'bg-white text-gray-700 font-medium border border-black/[0.04] active:bg-gray-100'
+                }`;
+
+                btn.innerHTML = `
+                    <span class="text-[13px] leading-none">${dayName}</span>
+                    <div class="h-2.5 flex items-center justify-center mt-1">
+                        ${isAllDone
+                            ? `<svg class="w-2.5 h-2.5 ${isSelected ? 'text-white' : 'text-emerald-500'}" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>`
+                            : (isToday ? `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-emerald-500'}"></span>` : '')
+                        }
+                    </div>
+                `;
+
+                btn.addEventListener('click', () => {
+                    selectedDay = idx;
+                    renderDietTab();
+                });
+
+                container.appendChild(btn);
+            });
+        }
+
+        // 일일/주간 진행률 렌더링
+        function renderProgress() {
+            const dayCompleted = MEAL_TYPES.filter(m => appState.checkedMeals[`${selectedDay}_${m.key}`]).length;
+            const dayPct = (dayCompleted / 4) * 100;
+
+            let weekCompleted = 0;
+            for (let d = 0; d < 7; d++) {
+                MEAL_TYPES.forEach(m => {
+                    if (appState.checkedMeals[`${d}_${m.key}`]) weekCompleted++;
+                });
+            }
+            const weekPct = Math.round((weekCompleted / 28) * 100);
+
+            document.getElementById('selected-day-title').textContent =
+                selectedDay === todayIdx ? '오늘의 달성률' : `${DAYS[selectedDay]}요일 달성률`;
+            document.getElementById('daily-progress-badge').textContent = `${dayCompleted} / 4 완료`;
+            document.getElementById('daily-progress-bar').style.width = `${dayPct}%`;
+            document.getElementById('weekly-progress-text').textContent = `주간 ${weekPct}%`;
+        }
+
+        // 4끼 식단 카드 렌더링
+        function renderMeals() {
+            const container = document.getElementById('meal-list');
+            container.innerHTML = '';
+
+            MEAL_TYPES.forEach(mealType => {
+                const mealId = `${selectedDay}_${mealType.key}`;
+                const isDone = !!appState.checkedMeals[mealId];
+                const menuText = appState.customMeals[mealId] || DEFAULT_MEALS[selectedDay][mealType.key];
+
+                const card = document.createElement('div');
+                card.className = `bg-iosCard rounded-2xl p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] border transition-all duration-200 flex items-start gap-3.5 cursor-pointer select-none ${
+                    isDone ? 'border-emerald-200/80 bg-emerald-50/20' : 'border-black/[0.03] active:scale-[0.99]'
+                }`;
+
+                card.innerHTML = `
+                    <div class="mt-0.5 shrink-0">
+                        <div class="w-6 h-6 rounded-full flex items-center justify-center transition-all duration-200 ${
+                            isDone
+                                ? 'bg-emerald-500 text-white animate-pop'
+                                : 'border-2 border-gray-300 bg-white'
+                        }">
+                            ${isDone ? `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>` : ''}
+                        </div>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <span class="inline-block text-[11px] font-bold px-2 py-0.5 rounded-md ${mealType.badgeClass}">${mealType.label}</span>
+                            <button type="button" class="edit-meal-btn p-1 -mr-1 text-gray-400 hover:text-gray-600 active:text-emerald-600 rounded-lg transition-colors" aria-label="${mealType.label} 식단 수정">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125"/>
+                                </svg>
+                            </button>
+                        </div>
+                        <p class="text-[15px] leading-snug transition-colors ${
+                            isDone ? 'line-through text-gray-400' : 'text-gray-800 font-medium'
+                        }">${escapeHtml(menuText)}</p>
+                    </div>
+                `;
+
+                // 카드 클릭 시 체크 토글
+                card.addEventListener('click', (e) => {
+                    if (e.target.closest('.edit-meal-btn')) return;
+                    appState.checkedMeals[mealId] = !isDone;
+                    saveState();
+                    renderDietTab();
+                });
+
+                // 연필 아이콘 클릭 시 수정 모달 열기
+                const editBtn = card.querySelector('.edit-meal-btn');
+                editBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    openEditModal(selectedDay, mealType.key, mealType.label);
+                });
+
+                container.appendChild(card);
+            });
+        }
+
+        // 수분 섭취 트래커 렌더링
+        function renderWaterTracker() {
+            const count = appState.waterIntake[selectedDay] || 0;
+            document.getElementById('water-count-text').textContent = count;
+
+            const container = document.getElementById('water-drops');
+            container.innerHTML = '';
+
+            for (let i = 1; i <= 8; i++) {
+                const isFilled = i <= count;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `aspect-square rounded-xl flex items-center justify-center transition-all duration-150 ${
+                    isFilled
+                        ? 'bg-sky-500 text-white shadow-sm scale-100'
+                        : 'bg-sky-50 text-sky-200 active:bg-sky-100'
+                }`;
+                btn.innerHTML = `
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+                    </svg>
+                `;
+                btn.addEventListener('click', () => {
+                    // 이미 채워진 마지막 잔을 누르면 1잔 감소, 아니면 해당 잔까지 채움
+                    appState.waterIntake[selectedDay] = (i === count) ? i - 1 : i;
+                    saveState();
+                    renderWaterTracker();
+                });
+                container.appendChild(btn);
+            }
+        }
+
+        function renderDietTab() {
+            renderDaySelector();
+            renderProgress();
+            renderMeals();
+            renderWaterTracker();
+        }
+
+        // 장보기 탭 렌더링
+        function renderShoppingTab() {
+            const container = document.getElementById('shopping-list-container');
+            container.innerHTML = '';
+
+            // 전체 품목 수 및 완료 수 계산
+            let totalCount = 0;
+            let checkedCount = 0;
+
+            const allSections = [...DEFAULT_SHOPPING];
+            if (appState.customShopping.length > 0) {
+                allSections.push({
+                    id: 'custom',
+                    title: '직접 추가한 품목',
+                    isCustom: true,
+                    items: appState.customShopping
+                });
+            }
+
+            allSections.forEach(sec => {
+                sec.items.forEach(item => {
+                    totalCount++;
+                    if (appState.checkedShopping[item.id]) checkedCount++;
+                });
+            });
+
+            document.getElementById('shopping-progress-badge').textContent = `${checkedCount} / ${totalCount} 완료`;
+
+            // 각 카테고리 그룹 렌더링 (iOS Inset Grouped 스타일)
+            allSections.forEach(section => {
+                const sectionEl = document.createElement('div');
+                sectionEl.innerHTML = `
+                    <h2 class="text-[13px] font-semibold text-iosGray px-2 mb-1.5">${section.title}</h2>
+                    <div class="bg-iosCard rounded-2xl overflow-hidden shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-black/[0.03] divide-y divide-gray-100"></div>
+                `;
+                const listEl = sectionEl.querySelector('div');
+
+                section.items.forEach(item => {
+                    const isBought = !!appState.checkedShopping[item.id];
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between px-4 py-3.5 cursor-pointer active:bg-gray-50 transition-colors select-none';
+
+                    row.innerHTML = `
+                        <div class="flex items-center gap-3 flex-1 min-w-0">
+                            <div class="w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                                isBought ? 'bg-emerald-500 text-white' : 'border-2 border-gray-300 bg-white'
+                            }">
+                                ${isBought ? `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>` : ''}
+                            </div>
+                            <span class="text-[14.5px] leading-snug truncate ${
+                                isBought ? 'line-through text-gray-400' : 'text-gray-800'
+                            }">${escapeHtml(item.text)}</span>
+                        </div>
+                        ${section.isCustom ? `
+                            <button type="button" class="delete-custom-btn ml-2 p-1 text-gray-400 hover:text-iosRed active:text-iosRed" aria-label="품목 삭제">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                                </svg>
+                            </button>
+                        ` : ''}
+                    `;
+
+                    row.addEventListener('click', (e) => {
+                        if (e.target.closest('.delete-custom-btn')) return;
+                        appState.checkedShopping[item.id] = !isBought;
+                        saveState();
+                        renderShoppingTab();
+                    });
+
+                    if (section.isCustom) {
+                        row.querySelector('.delete-custom-btn').addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            appState.customShopping = appState.customShopping.filter(c => c.id !== item.id);
+                            delete appState.checkedShopping[item.id];
+                            saveState();
+                            renderShoppingTab();
+                        });
+                    }
+
+                    listEl.appendChild(row);
+                });
+
+                container.appendChild(sectionEl);
+            });
+        }
+
+        // ================= 4. 모달 및 이벤트 핸들러 =================
+
+        // 탭 전환
+        function switchTab(tabName) {
+            activeTab = tabName;
+            ['diet', 'shopping', 'guide'].forEach(t => {
+                const sec = document.getElementById(`tab-${t}`);
+                if (t === tabName) {
+                    sec.classList.remove('hidden');
+                    sec.classList.add('flex');
+                } else {
+                    sec.classList.add('hidden');
+                    sec.classList.remove('flex');
+                }
+            });
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                const isTarget = btn.dataset.tab === tabName;
+                btn.classList.toggle('text-emerald-600', isTarget);
+                btn.classList.toggle('text-iosGray', !isTarget);
+            });
+
+            window.scrollTo({ top: 0, behavior: 'instant' });
+        }
+
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+            btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        // 식단 수정 모달
+        function openEditModal(dayIdx, mealKey, mealLabel) {
+            editingMealTarget = { dayIdx, mealKey };
+            const mealId = `${dayIdx}_${mealKey}`;
+            const currentText = appState.customMeals[mealId] || DEFAULT_MEALS[dayIdx][mealKey];
+
+            document.getElementById('edit-modal-title').textContent = `${DAYS[dayIdx]}요일 ${mealLabel} 수정`;
+            document.getElementById('edit-meal-textarea').value = currentText;
+            document.getElementById('edit-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('edit-meal-textarea').focus(), 50);
+        }
+
+        function closeEditModal() {
+            document.getElementById('edit-modal').classList.add('hidden');
+            editingMealTarget = null;
+        }
+
+        document.getElementById('btn-edit-cancel').addEventListener('click', closeEditModal);
+        document.getElementById('btn-edit-default').addEventListener('click', () => {
+            if (!editingMealTarget) return;
+            const { dayIdx, mealKey } = editingMealTarget;
+            document.getElementById('edit-meal-textarea').value = DEFAULT_MEALS[dayIdx][mealKey];
+        });
+
+        document.getElementById('btn-edit-save').addEventListener('click', () => {
+            if (!editingMealTarget) return;
+            const { dayIdx, mealKey } = editingMealTarget;
+            const mealId = `${dayIdx}_${mealKey}`;
+            const newText = document.getElementById('edit-meal-textarea').value.trim();
+
+            if (newText && newText !== DEFAULT_MEALS[dayIdx][mealKey]) {
+                appState.customMeals[mealId] = newText;
+            } else {
+                delete appState.customMeals[mealId];
+            }
+            saveState();
+            renderMeals();
+            closeEditModal();
+        });
+
+        // 확인 모달 (iOS Alert 대체)
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            confirmCallback = onConfirm;
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+            confirmCallback = null;
+        }
+
+        document.getElementById('btn-confirm-cancel').addEventListener('click', closeConfirmModal);
+        document.getElementById('btn-confirm-ok').addEventListener('click', () => {
+            if (confirmCallback) confirmCallback();
+            closeConfirmModal();
+        });
+
+        // 주간 초기화 버튼
+        document.getElementById('btn-reset-week').addEventListener('click', () => {
+            openConfirmModal(
+                '주간 기록 초기화',
+                '이번 주 식단 체크와 수분 섭취 기록을 모두 초기화할까요? (직접 수정한 메뉴는 유지됩니다)',
+                () => {
+                    appState.checkedMeals = {};
+                    appState.waterIntake = {};
+                    saveState();
+                    renderDietTab();
+                }
+            );
+        });
+
+        // 장보기 체크 초기화 버튼
+        document.getElementById('btn-reset-shopping').addEventListener('click', () => {
+            openConfirmModal(
+                '장보기 체크 초기화',
+                '장보기 목록의 체크 표시를 모두 해제할까요?',
+                () => {
+                    appState.checkedShopping = {};
+                    saveState();
+                    renderShoppingTab();
+                }
+            );
+        });
+
+        // 장보기 직접 추가 폼
+        document.getElementById('add-shopping-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const input = document.getElementById('new-shopping-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            appState.customShopping.push({
+                id: 'custom_' + Date.now(),
+                text: text
+            });
+            input.value = '';
+            saveState();
+            renderShoppingTab();
+        });
+
+        // XSS 방지 유틸
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, m => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[m]));
+        }
+
+        // ================= 5. 초기화 실행 =================
+        window.addEventListener('DOMContentLoaded', () => {
+            renderDateHeader();
+            renderDietTab();
+            renderShoppingTab();
+            switchTab('diet');
+        });
+    </script>
+</body>
+</html>
